@@ -12,9 +12,13 @@ class Settings(BaseSettings):
 
     # LLM provider. SecretStr hides the key if the settings are ever printed or logged.
     openai_api_key: SecretStr
-    anthropic_api_key: SecretStr | None = None  # optional: this project uses OpenAI only
-    llm_provider: Literal["openai"] = "openai"
+    # Optional. When it is set (not empty), Claude is the backup if OpenAI is down.
+    anthropic_api_key: SecretStr | None = None
+    llm_provider: Literal["openai"] = "openai"  # the first choice; the backup is fallback_model
     llm_model: str = "gpt-4o-mini"
+    fallback_model: str = "claude-haiku-5-5"
+    llm_timeout_seconds: float = 60  # one provider call; the retry and the backup start after it
+    llm_max_retries: int = 1  # extra tries on the same provider before the backup
 
     # Application
     app_env: str = "development"

@@ -2,6 +2,7 @@
 
 from types import SimpleNamespace
 
+import litellm
 import pytest
 
 from app.config import get_settings
@@ -43,8 +44,7 @@ def settings_env(monkeypatch):
 
 
 def use_events(monkeypatch, events):
-    client = SimpleNamespace(responses=SimpleNamespace(create=lambda **kwargs: iter(events)))
-    monkeypatch.setattr(llm_service, "get_sync_client", lambda: client)
+    monkeypatch.setattr(litellm, "responses", lambda **kwargs: iter(events))
 
 
 def test_refusal_deltas_are_yielded_like_text(monkeypatch):

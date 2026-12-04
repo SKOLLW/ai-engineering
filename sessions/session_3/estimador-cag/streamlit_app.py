@@ -2,7 +2,6 @@
 
 import time
 
-import openai
 import streamlit as st
 from pydantic import ValidationError
 
@@ -35,10 +34,10 @@ if prompt := st.chat_input("Paste the meeting transcript here"):
             started = time.perf_counter()
             answer = st.write_stream(stream)
             elapsed = time.perf_counter() - started
-        except (ValidationError, openai.OpenAIError, llm_service.LLMStreamError):
+        except (ValidationError, llm_service.LLMError):
             # Settings errors can name the variable and API errors can echo details: show neither.
             st.error(
-                "The estimate could not be generated. Check the OpenAI key in .env "
+                "The estimate could not be generated. Check the API keys in .env "
                 "and try again. Your last message was not saved: send it again."
             )
         else:
@@ -57,6 +56,7 @@ if prompt := st.chat_input("Paste the meeting transcript here"):
                     "input_tokens": getattr(stream, "input_tokens", None),
                     "output_tokens": getattr(stream, "output_tokens", None),
                     "seconds": elapsed,
+                    "used_fallback": getattr(stream, "used_fallback", False),
                 }
                 reason = getattr(stream, "incomplete_reason", None)
                 if reason:
@@ -102,3 +102,5 @@ with st.sidebar:
         st.metric("Input tokens", or_na(last_call["input_tokens"]))
         st.metric("Output tokens", or_na(last_call["output_tokens"]))
         st.metric("Response time", f"{last_call['seconds']:.1f} s")
+        if last_call.get("used_fallback"):
+            st.caption("Answered by the backup model (OpenAI failed).")

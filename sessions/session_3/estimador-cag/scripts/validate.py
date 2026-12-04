@@ -30,6 +30,7 @@ REQUIRED_FILES = [
     "app/routers/estimations.py",
     "app/services/__init__.py",
     "app/services/llm_service.py",
+    "app/services/llm_wrapper.py",
     "app/context/__init__.py",
     "app/context/examples.py",
     ".env",
@@ -39,8 +40,18 @@ REQUIRED_FILES = [
     "README.md",
     "transcripts/landing_page_hubspot.json",
 ]
-REQUIRED_DEPENDENCIES = ["fastapi", "uvicorn", "pydantic-settings", "openai", "python-dotenv"]
-REQUIRED_ENV_VARS = ["OPENAI_API_KEY", "LLM_PROVIDER", "LLM_MODEL", "APP_ENV", "LOG_LEVEL"]
+REQUIRED_DEPENDENCIES = ["fastapi", "uvicorn", "pydantic-settings", "openai", "litellm", "python-dotenv"]
+REQUIRED_ENV_VARS = [
+    "OPENAI_API_KEY",
+    "ANTHROPIC_API_KEY",
+    "LLM_PROVIDER",
+    "LLM_MODEL",
+    "FALLBACK_MODEL",
+    "LLM_TIMEOUT_SECONDS",
+    "LLM_MAX_RETRIES",
+    "APP_ENV",
+    "LOG_LEVEL",
+]
 KEY_PATTERN = re.compile(r"sk-[A-Za-z0-9_-]{10,}")
 SKIP_DIRS = {".venv", "__pycache__", ".git"}
 
@@ -108,7 +119,12 @@ def check_configuration_and_security() -> None:
         from app.config import get_settings
 
         settings = get_settings()
-        check(True, f"settings load from .env (provider={settings.llm_provider}, model={settings.llm_model})")
+        backup = "on" if settings.anthropic_api_key and settings.anthropic_api_key.get_secret_value().strip() else "off"
+        check(
+            True,
+            f"settings load from .env (provider={settings.llm_provider}, model={settings.llm_model}, "
+            f"backup {backup}: {settings.fallback_model})",
+        )
     except Exception as exc:  # noqa: BLE001 - report any settings error as a failed check
         check(False, f"settings load from .env ({type(exc).__name__})")
 
@@ -195,7 +211,9 @@ def check_service(live: bool) -> None:
         check(fields <= data.keys(), "response has estimation, model and provider")
         ok, detail = check_math(data.get("estimation", ""), HOURLY_RATE_USD)
         check(ok, f"estimate math is correct ({detail})")
-        print(f"    model={data.get('model')} tokens in/out={data.get('input_tokens')}/{data.get('output_tokens')}")
+        tokens = [data.get(key) for key in ("input_tokens", "output_tokens")]  # null: provider sent no usage
+        tokens = ["n/a" if value is None else value for value in tokens]
+        print(f"    provider={data.get('provider')} model={data.get('model')} tokens in/out={tokens[0]}/{tokens[1]}")
     finally:
         server.terminate()
         server.wait(timeout=10)

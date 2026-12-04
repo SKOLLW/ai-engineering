@@ -199,3 +199,55 @@ def test_stop_finish_reason_is_cached(client: TestClient, fake_llm: FakeWrapper)
     client.post("/api/v1/estimate", json=PAYLOAD)
     cache = app.dependency_overrides[get_cache]()
     assert len(cache.store) == 1
+
+
+def test_no_prompt_version_param_defaults_to_v1(client: TestClient, fake_llm: FakeWrapper) -> None:
+    body = client.post("/api/v1/estimate", json=PAYLOAD).json()
+    assert body["prompt_version"] == "v1"
+
+
+def test_prompt_version_v2_is_used_for_the_prompt(
+    client: TestClient, fake_llm: FakeWrapper
+) -> None:
+    response = client.post("/api/v1/estimate?prompt_version=v2", json=PAYLOAD)
+    assert response.status_code == 200
+    assert response.json()["prompt_version"] == "v2"
+    assert "boutique hotel group" in fake_llm.calls[0]["system_prompt"]
+
+
+def test_unknown_prompt_version_returns_422_and_skips_llm(
+    client: TestClient, fake_llm: FakeWrapper
+) -> None:
+    response = client.post("/api/v1/estimate?prompt_version=v7", json=PAYLOAD)
+    assert response.status_code == 422
+    assert fake_llm.calls == []
+
+
+def test_cached_v1_answer_is_not_served_for_v2(client: TestClient, fake_llm: FakeWrapper) -> None:
+    client.post("/api/v1/estimate", json=PAYLOAD)
+    client.post("/api/v1/estimate?prompt_version=v2", json=PAYLOAD)
+    assert len(fake_llm.calls) == 2
+    client.post("/api/v1/estimate?prompt_version=v2", json=PAYLOAD)
+    assert len(fake_llm.calls) == 2
+
+
+# --- reference_projects (bonus B2) ---
+
+REFS = [{"name": "Court booking site", "project_type": "web_saas", "actual_hours": 640}]
+
+
+def test_references_reach_the_user_prompt(client: TestClient, fake_llm: FakeWrapper) -> None:
+    response = client.post("/api/v1/estimate", json={**PAYLOAD, "reference_projects": REFS})
+    assert response.status_code == 200
+    user = fake_llm.calls[0]["user_message"]
+    assert "<reference_projects>" in user and "Court booking site" in user
+
+
+def test_cached_answer_without_references_is_not_served_with_references(
+    client: TestClient, fake_llm: FakeWrapper
+) -> None:
+    client.post("/api/v1/estimate", json=PAYLOAD)
+    client.post("/api/v1/estimate", json={**PAYLOAD, "reference_projects": REFS})
+    assert len(fake_llm.calls) == 2
+    client.post("/api/v1/estimate", json={**PAYLOAD, "reference_projects": REFS})
+    assert len(fake_llm.calls) == 2  # same references: served from cache

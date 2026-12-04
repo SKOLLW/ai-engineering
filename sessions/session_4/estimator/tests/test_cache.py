@@ -59,3 +59,37 @@ def test_set_applies_ttl(cache: EstimationCache) -> None:
     ttl = cache.redis.ttl(key)
     # Within 1 second of the configured TTL.
     assert 0 < ttl <= 60
+
+
+# --- reference_projects in the estimate key (bonus B2) ---
+
+_KEY_ARGS = dict(
+    description="A mobile app to book padel courts.",
+    project_type="mobile_app",
+    detail_level="medium",
+    output_format="phases_table",
+    prompt_version="v1",
+    model="gpt-4o-mini",
+)
+_REF_A = [{"name": "Site A", "project_type": "web_saas", "actual_hours": 100.0}]
+_REF_B = [{"name": "Site B", "project_type": "web_saas", "actual_hours": 200.0}]
+
+
+def test_estimate_key_without_references_is_unchanged() -> None:
+    plain = EstimationCache.make_estimate_key(**_KEY_ARGS)
+    assert EstimationCache.make_estimate_key(**_KEY_ARGS, reference_projects=None) == plain
+    # Pinned value: computed before the field existed.
+    import hashlib
+    import json
+
+    old_payload = json.dumps(_KEY_ARGS, sort_keys=True)
+    assert plain == f"estimate:{hashlib.sha256(old_payload.encode()).hexdigest()}"
+
+
+def test_estimate_key_depends_on_references() -> None:
+    plain = EstimationCache.make_estimate_key(**_KEY_ARGS)
+    key_a = EstimationCache.make_estimate_key(**_KEY_ARGS, reference_projects=_REF_A)
+    key_a2 = EstimationCache.make_estimate_key(**_KEY_ARGS, reference_projects=list(_REF_A))
+    key_b = EstimationCache.make_estimate_key(**_KEY_ARGS, reference_projects=_REF_B)
+    assert key_a == key_a2
+    assert len({plain, key_a, key_b}) == 3

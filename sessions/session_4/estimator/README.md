@@ -168,3 +168,48 @@ These are additions. The exercise did not ask for them.
 - Structured JSON output
 - Output guardrails
 - Semantic cache
+
+## Bonus: prompt versioning (v2)
+
+`app/prompts/estimation/v2/` is a second prompt version. It has ONE change from v1: a different
+set of 3 example projects in `examples.j2` (a booking website, an HR portal, an IoT dashboard).
+`system.j2` and `user.j2` are the same as v1, except that v2 includes its own examples file.
+
+Pick the version with the optional query parameter `prompt_version` (`v1` or `v2`, default `v1`).
+Any other value returns 422.
+
+```bash
+curl -X POST "http://localhost:8000/api/v1/estimate?prompt_version=v2"   -H "Content-Type: application/json"   -d '{"description": "A mobile app to book padel courts with online payments.", "project_type": "mobile_app", "detail_level": "medium", "output_format": "phases_table"}'
+```
+
+The cache key includes the prompt version, so a v1 answer is never served for v2. The Streamlit
+form has a "Prompt version" selectbox that sends this parameter.
+
+## Bonus: similar past projects
+
+`EstimationRequest` has an optional field `reference_projects`: a list of up to 5 real past
+projects (`name`, `project_type`, `actual_hours`, and optional `actual_cost_eur` and
+`duration_weeks`). An empty list is stored as `None`. When the list is present, both `v1` and `v2`
+`user.j2` render a `<reference_projects>` block with a `{% for %}` loop and ask the model to use
+those figures as a reference. Without the field, the prompt is unchanged.
+
+The list is part of the cache key. A request with references never gets the cached answer of the
+same request without them. Keys for requests without references are the same as before.
+
+The Streamlit form has an expander "Similar past projects (optional)" with an editable table.
+A later session (RAG) could fill this list automatically from a project database.
+
+## Bonus: prompt log
+
+Each render of a prompt logs one structlog event, `prompt_rendered`. It helps with debugging in
+production. The event holds no prompt text, no description and no project names (they can contain
+personal data). It holds only the version, short hashes (first 12 hex chars of SHA-256) and sizes.
+
+```text
+event=prompt_rendered prompt_version=v1 system_hash=3f9a1c07b2de user_hash=a81c44e90b17 system_chars=2874 user_chars=412 reference_projects_count=0
+```
+
+- `user_hash` changes with every different request. This is normal.
+- `system_hash` must stay the same for the same version and the same options (`output_format`).
+  If it changes, someone edited the template in place. Make a new version folder instead.
+- The same two hashes in two logs mean the model got the exact same prompt.

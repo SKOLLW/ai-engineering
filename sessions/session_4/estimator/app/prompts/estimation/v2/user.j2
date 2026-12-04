@@ -1,0 +1,16 @@
+<project_description>
+{{ description }}
+</project_description>
+{% if reference_projects %}
+
+<reference_projects>
+{% for p in reference_projects %}
+- {{ p.name }} ({{ p.project_type }}): {{ p.actual_hours }} hours{% if p.actual_cost_eur %}, {{ p.actual_cost_eur }} EUR{% endif %}{% if p.duration_weeks %}, {{ p.duration_weeks }} weeks{% endif %}
+
+{% endfor %}
+</reference_projects>
+
+Use these real past figures as a reference for your numbers.
+{% endif %}
+
+Write the estimate for this project. Follow the rules and the output format from the system message.

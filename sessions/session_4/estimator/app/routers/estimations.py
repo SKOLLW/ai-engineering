@@ -1,4 +1,5 @@
 import time
+from typing import Literal, get_args
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException
@@ -17,12 +18,15 @@ log = structlog.get_logger()
 
 router = APIRouter(prefix="/api/v1", tags=["estimations"])
 
-PROMPT_VERSION = "v1"
+PromptVersion = Literal["v1", "v2"]
+PROMPT_VERSIONS: tuple[str, ...] = get_args(PromptVersion)
+DEFAULT_PROMPT_VERSION: PromptVersion = "v1"
 
 
 @router.post("/estimate", response_model=EstimationResponse)
 def create_estimation(
     request: EstimationRequest,
+    prompt_version: PromptVersion = DEFAULT_PROMPT_VERSION,
     wrapper: LLMWrapper = Depends(get_llm_wrapper),
     cache: EstimationCache = Depends(get_cache),
 ) -> EstimationResponse:
@@ -33,8 +37,13 @@ def create_estimation(
         project_type=request.project_type.value,
         detail_level=request.detail_level.value,
         output_format=request.output_format.value,
-        prompt_version=PROMPT_VERSION,
+        prompt_version=prompt_version,
         model=model,
+        reference_projects=(
+            [p.model_dump(mode="json") for p in request.reference_projects]
+            if request.reference_projects
+            else None
+        ),
     )
 
     started = time.perf_counter()
@@ -48,20 +57,20 @@ def create_estimation(
             )
         log.info(
             "estimate_served",
-            prompt_version=PROMPT_VERSION,
+            prompt_version=prompt_version,
             cache="hit",
             model=model,
             cost_usd=0.0,
         )
         return EstimationResponse(
-            text=cached["text"], prompt_version=PROMPT_VERSION, metrics=metrics
+            text=cached["text"], prompt_version=prompt_version, metrics=metrics
         )
 
-    system, user = render_estimation_prompt(request, version=PROMPT_VERSION)
+    system, user = render_estimation_prompt(request, version=prompt_version)
     try:
         result = wrapper.complete(system_prompt=system, user_message=user)
     except Exception as exc:
-        log.error("estimate_failed", prompt_version=PROMPT_VERSION, model=model, error=str(exc))
+        log.error("estimate_failed", prompt_version=prompt_version, model=model, error=str(exc))
         raise HTTPException(status_code=502, detail="The model call failed.") from exc
 
     text = result["estimation"]
@@ -80,7 +89,7 @@ def create_estimation(
         cache.set(key, {"text": text, "metrics": metrics.model_dump()})
     log.info(
         "estimate_served",
-        prompt_version=PROMPT_VERSION,
+        prompt_version=prompt_version,
         cache="miss",
         model=metrics.model,
         input_tokens=metrics.input_tokens,
@@ -92,9 +101,9 @@ def create_estimation(
         log.warning(
             "estimate_incomplete",
             finish_reason=metrics.finish_reason,
-            prompt_version=PROMPT_VERSION,
+            prompt_version=prompt_version,
             model=metrics.model,
             output_tokens=metrics.output_tokens,
             cached=False,
         )
-    return EstimationResponse(text=text, prompt_version=PROMPT_VERSION, metrics=metrics)
+    return EstimationResponse(text=text, prompt_version=prompt_version, metrics=metrics)

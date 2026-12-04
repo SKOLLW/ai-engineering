@@ -1,6 +1,6 @@
 from enum import Enum
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 # --- Session 4 contract: typed form request/response ---
 
@@ -30,6 +30,19 @@ class OutputFormat(str, Enum):
     NARRATIVE = "narrative"
 
 
+class ReferenceProject(BaseModel):
+    """A real past project the model can use as a reference for its numbers."""
+
+    name: str = Field(min_length=3, max_length=100)
+    project_type: ProjectType
+    actual_hours: float = Field(gt=0)
+    actual_cost_eur: float | None = Field(default=None, gt=0)
+    duration_weeks: float | None = Field(default=None, gt=0)
+
+
+MAX_REFERENCE_PROJECTS = 5
+
+
 class EstimationRequest(BaseModel):
     """Typed form request: what the client sends to the AI service."""
 
@@ -39,6 +52,17 @@ class EstimationRequest(BaseModel):
     project_type: ProjectType
     detail_level: DetailLevel
     output_format: OutputFormat
+    reference_projects: list[ReferenceProject] | None = Field(
+        default=None,
+        max_length=MAX_REFERENCE_PROJECTS,
+        description="Optional similar past projects (max 5)",
+    )
+
+    @field_validator("reference_projects")
+    @classmethod
+    def empty_list_means_none(cls, value: list[ReferenceProject] | None):
+        """One representation for 'no references': None."""
+        return value or None
 
 
 class EstimationMetrics(BaseModel):

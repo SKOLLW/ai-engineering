@@ -61,19 +61,24 @@ class EstimationCache:
         output_format: str,
         prompt_version: str,
         model: str,
+        reference_projects: list[dict] | None = None,
     ) -> str:
-        """Key for the typed-form estimate: the 4 request fields + prompt version + model."""
-        payload = json.dumps(
-            {
-                "description": description,
-                "project_type": project_type,
-                "detail_level": detail_level,
-                "output_format": output_format,
-                "prompt_version": prompt_version,
-                "model": model,
-            },
-            sort_keys=True,
-        )
+        """Key for the typed-form estimate: the 4 request fields + prompt version + model.
+
+        ``reference_projects`` joins the hash only when present, so keys for
+        requests without references stay the same as before the field existed.
+        """
+        fields: dict[str, Any] = {
+            "description": description,
+            "project_type": project_type,
+            "detail_level": detail_level,
+            "output_format": output_format,
+            "prompt_version": prompt_version,
+            "model": model,
+        }
+        if reference_projects:
+            fields["reference_projects"] = reference_projects
+        payload = json.dumps(fields, sort_keys=True)
         return f"estimate:{hashlib.sha256(payload.encode('utf-8')).hexdigest()}"
 
     def get(self, key: str) -> dict[str, Any] | None:

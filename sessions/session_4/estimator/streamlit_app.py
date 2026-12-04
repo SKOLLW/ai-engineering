@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 
 import httpx
+import pandas as pd
 import streamlit as st
 from dotenv import load_dotenv
 from pydantic import ValidationError
@@ -18,6 +19,7 @@ from pydantic import ValidationError
 from app.schemas.estimation import (
     DetailLevel,
     EstimationRequest,
+    MAX_REFERENCE_PROJECTS,
     EstimationResponse,
     OutputFormat,
     ProjectType,
@@ -30,6 +32,18 @@ ESTIMATE_ENDPOINT = f"{API_BASE_URL.rstrip('/')}/api/v1/estimate"
 
 DESCRIPTION_MIN = 20
 DESCRIPTION_MAX = 2000
+
+REFERENCE_COLUMNS = ["name", "project_type", "actual_hours", "actual_cost_eur", "duration_weeks"]
+
+
+def rows_to_reference_projects(rows: pd.DataFrame) -> list[dict] | None:
+    """Turn data_editor rows into dicts. Fully empty rows are dropped; none left -> None."""
+    projects = []
+    for record in rows.to_dict("records"):
+        clean = {k: v for k, v in record.items() if not pd.isna(v) and v != ""}
+        if clean:
+            projects.append(clean)
+    return projects or None
 
 
 def label(value: str) -> str:
@@ -55,6 +69,34 @@ with st.form("estimation_form"):
     output_format = st.selectbox(
         "Output format", list(OutputFormat), format_func=lambda e: label(e.value)
     )
+    with st.expander("Similar past projects (optional)", expanded=False):
+        st.caption(
+            f"Real past projects the model can use as a reference. Max {MAX_REFERENCE_PROJECTS}."
+        )
+        reference_rows = st.data_editor(
+            pd.DataFrame(
+                {
+                    "name": pd.Series(dtype="str"),
+                    "project_type": pd.Series(dtype="str"),
+                    "actual_hours": pd.Series(dtype="float"),
+                    "actual_cost_eur": pd.Series(dtype="float"),
+                    "duration_weeks": pd.Series(dtype="float"),
+                }
+            ),
+            num_rows="dynamic",
+            hide_index=True,
+            column_config={
+                "name": st.column_config.TextColumn("Name"),
+                "project_type": st.column_config.SelectboxColumn(
+                    "Project type", options=[t.value for t in ProjectType]
+                ),
+                "actual_hours": st.column_config.NumberColumn("Actual hours", min_value=0),
+                "actual_cost_eur": st.column_config.NumberColumn("Actual cost (EUR)", min_value=0),
+                "duration_weeks": st.column_config.NumberColumn("Duration (weeks)", min_value=0),
+            },
+            key="reference_projects_editor",
+        )
+    prompt_version = st.selectbox("Prompt version", ["v1", "v2"], index=0)
     submitted = st.form_submit_button("Estimate")
 
 if submitted:
@@ -65,18 +107,25 @@ if submitted:
             project_type=project_type,
             detail_level=detail_level,
             output_format=output_format,
+            reference_projects=rows_to_reference_projects(reference_rows),
         )
-    except ValidationError:
+    except ValidationError as exc:
         st.error(
             f"Please check the form: the description must have between {DESCRIPTION_MIN} "
-            f"and {DESCRIPTION_MAX} characters (now {len(description)})."
+            f"and {DESCRIPTION_MAX} characters (now {len(description)}). "
+            f"Similar projects: at most {MAX_REFERENCE_PROJECTS}, each with a name "
+            "(3+ characters), a project type and hours above 0."
         )
+        with st.expander("Details"):
+            for err in exc.errors():
+                st.write(f"{'.'.join(str(x) for x in err['loc'])}: {err['msg']}")
     else:
         try:
             with st.spinner("Estimating..."):
                 response = httpx.post(
                     ESTIMATE_ENDPOINT,
                     json=request.model_dump(mode="json"),
+                    params={"prompt_version": prompt_version},
                     timeout=httpx.Timeout(120.0, connect=10.0),
                 )
             response.raise_for_status()
